@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Github-NoSQL: PDF documents kept in private GitHub repositories (shards), with a catalog.
+"""Github-NoSQL: documents and media kept in private GitHub repositories (shards), with a catalog.
 
 usage: nosql.py ingest | catalog | find WORD | status
 """
@@ -42,10 +42,6 @@ def git(*args, cwd=None):
     return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout
 
 
-def shard_name(n):
-    return f"{CFG['shard_prefix']}-{n:04d}"
-
-
 def remote(name):
     base = os.environ.get("NOSQL_REMOTE_BASE")  # tests: local bare repositories
     return f"{base}/{name}.git" if base else f"https://github.com/{CFG['owner']}/{name}.git"
@@ -72,30 +68,48 @@ def create_shard(name):
         return
     code, repo = api("GET", f"/repos/{CFG['owner']}/{name}")
     if code == 404:
-        code, repo = api("POST", "/user/repos", {"name": name, "private": True, "auto_init": True,
-                                                  "description": "Github-NoSQL data (private)"})
+        body = {"name": name, "private": True, "auto_init": True, "description": "Github-NoSQL data (private)"}
+        code, repo = api("POST", f"/orgs/{CFG['owner']}/repos", body)
+        if code == 404:  # the owner is a person, not an organization
+            code, repo = api("POST", "/user/repos", body)
     if code not in (200, 201):
         raise SystemExit(f"cannot use repository {name}: HTTP {code}. Check the token's permissions.")
     if not repo.get("private"):
         raise SystemExit(f"{name} is not private; refusing to store data in it")
 
 
-def choose_shard(state, size):
-    """Current shard, or the next one if this file would pass the rotate limit."""
-    cur = state["shards"][-1]
-    if cur["bytes"] and cur["bytes"] + size > CFG["rotate_bytes"]:
-        create_shard(shard_name(len(state["shards"]) + 1))
+def new_shard_name(state, kind):
+    """SecretNoSQL-YYYYMMDD-TYPE (-2, -3 ... when more are made on one day)."""
+    used = {s["name"] for s in state["shards"]} | set(state.get("next", {}).values())
+    base = f"{CFG['shard_prefix']}-{time.strftime('%Y%m%d')}-{kind}"
+    name, n = base, 1
+    while name in used:
+        n += 1
+        name = f"{base}-{n}"
+    return name
+
+
+def choose_shard(state, kind, size):
+    """The open repository of this type, or a new one if this file would pass the rotate limit."""
+    cur = next((s for s in reversed(state["shards"]) if s["type"] == kind), None)
+    if cur and not (cur["bytes"] and cur["bytes"] + size > CFG["rotate_bytes"]):
+        return cur
+    name = state.setdefault("next", {}).pop(kind, None) or new_shard_name(state, kind)
+    create_shard(name)
+    if cur:
         cur["full"] = True
-        state["shards"].append({"name": shard_name(len(state["shards"]) + 1), "bytes": 0})
-        cur = state["shards"][-1]
-    return cur
+    state["shards"].append({"name": name, "type": kind, "bytes": 0})
+    return state["shards"][-1]
 
 
 def prepare_next(state):
-    """Create the next repository well before the current one is full."""
-    if state["shards"][-1]["bytes"] >= CFG["prepare_bytes"]:
-        create_shard(shard_name(len(state["shards"]) + 1))
-        state["next_ready"] = shard_name(len(state["shards"]) + 1)
+    """Create the next repository of each type well before the current one is full."""
+    newest = {s["type"]: s for s in state["shards"]}
+    for kind, cur in newest.items():
+        if cur["bytes"] >= CFG["prepare_bytes"] and kind not in state.setdefault("next", {}):
+            name = new_shard_name(state, kind)
+            create_shard(name)
+            state["next"][kind] = name
 
 
 # ---------------- collecting ----------------
@@ -149,7 +163,7 @@ def crawl(start):
                 continue
             seen.add(u)
             last = p.path.rsplit("/", 1)[-1]
-            if p.path.lower().endswith(".pdf"):
+            if file_type(p.path):
                 pdfs.append(u)
             elif "." not in last or last.lower().endswith((".html", ".htm", ".php")):
                 queue.append(u)
@@ -157,18 +171,22 @@ def crawl(start):
     return pdfs
 
 
-def repo_pdfs(repo, work):
+def repo_files(repo, work):
     """(source, path) for the PDF files inside one of the owner's repositories."""
     if not re.fullmatch(re.escape(CFG["owner"]) + r"/[\w.-]+", repo):
         raise SystemExit(f"only {CFG['owner']} repositories: {repo}")
     dest = Path(work) / repo.split("/")[1]
     git("clone", "-q", "--depth", "1", f"https://github.com/{repo}.git", str(dest))
     for p in sorted(dest.rglob("*")):
-        if p.is_file() and not p.is_symlink() and p.suffix.lower() == ".pdf":
+        if p.is_file() and not p.is_symlink() and file_type(p.name):
             yield f"repo:{repo}/{p.relative_to(dest)}", p
 
 
 # ---------------- reading, category, order ----------------
+def file_type(name):
+    return sources.file_type(CFG, name)
+
+
 def extract(data):
     try:
         from pypdf import PdfReader
@@ -240,7 +258,7 @@ def write_catalog(rows):
 
 
 def add_to_shard(state, work, checkouts, data, row, text):
-    shard = choose_shard(state, len(data) + len(text.encode()))
+    shard = choose_shard(state, row["type"], len(data) + len(text.encode()))
     name = shard["name"]
     if name not in checkouts:
         create_shard(name)
@@ -250,44 +268,44 @@ def add_to_shard(state, work, checkouts, data, row, text):
     sha, dest = row["sha256"], checkouts[name]
     folder = f"docs/{sha[:2]}"
     (dest / folder).mkdir(parents=True, exist_ok=True)
-    part = CFG["part_bytes"]
+    part, ext = CFG["part_bytes"], row["ext"]
     if len(data) > part:  # GitHub refuses files over 100 MiB
-        files = [f"{folder}/{sha}.pdf.part{i:03d}" for i in range((len(data) + part - 1) // part)]
+        files = [f"{folder}/{sha}.{ext}.part{i:03d}" for i in range((len(data) + part - 1) // part)]
         for i, f in enumerate(files):
             (dest / f).write_bytes(data[i * part:(i + 1) * part])
     else:
-        files = [f"{folder}/{sha}.pdf"]
+        files = [f"{folder}/{sha}.{ext}"]
         (dest / files[0]).write_bytes(data)
+    stored = len(files)
     if text:
-        (dest / f"{folder}/{sha}.txt").write_text(text, "utf-8")
-        files.append(f"{folder}/{sha}.txt")
+        (dest / f"{folder}/{sha}.index.txt").write_text(text, "utf-8")
+        files.append(f"{folder}/{sha}.index.txt")
     git("add", "--sparse", "--", *files, cwd=dest)
     if git("status", "--porcelain", "--untracked-files=no", cwd=dest).strip():
         git("-c", "user.name=github-nosql", "-c", "user.email=actions@users.noreply.github.com",
             "commit", "-qm", f"add {sha[:12]}", cwd=dest)
         git("push", "-q", "origin", "HEAD:main", cwd=dest)
     shard["bytes"] += len(data) + len(text.encode())
-    row.update(shard=name, path=files[0], parts=len([f for f in files if ".pdf" in f]))
+    row.update(shard=name, path=files[0], parts=stored)
 
 
 def ingest():
-    state = load("data/shards.json", {"shards": [{"name": shard_name(1), "bytes": 0}]})
+    state = load("data/shards.json", {"shards": []})
     rows = catalog_rows()
     have = {r["sha256"] for r in rows}
     added, failed, checkouts = 0, 0, {}
     seen, stamps = load("data/seen.json", {}), {}
-    create_shard(state["shards"][-1]["name"])
     with tempfile.TemporaryDirectory() as work:
         def candidates():
             for site in CFG["sites"]:
                 found = crawl(site)
-                print(f"{site}: {len(found)} PDF link(s)")
+                print(f"{site}: {len(found)} file link(s)")
                 for url in found:
-                    yield url, lambda u=url: fetch(safe_url(u), CFG["max_pdf_bytes"])[2]
+                    yield url, lambda u=url: fetch(safe_url(u), CFG["max_file_bytes"])[2]
             for repo in CFG.get("repos", []):
-                for source, path in repo_pdfs(repo, work):
+                for source, path in repo_files(repo, work):
                     yield source, lambda p=path: p.read_bytes()
-            for source, stamp, read in sources.remote_pdfs(CFG):
+            for source, stamp, read in sources.remote_files(CFG):
                 if seen.get(source) != stamp:
                     stamps[source] = stamp
                     yield source, read
@@ -297,18 +315,20 @@ def ingest():
                 break
             try:
                 data = read()
-                if not data.startswith(b"%PDF-") or len(data) > CFG["max_pdf_bytes"]:
+                name = urllib.parse.unquote(urllib.parse.urlsplit(source).path.rsplit("/", 1)[-1] if source.startswith("http")
+                                            else source.rsplit("/", 1)[-1])
+                kind = file_type(name)
+                if not data or not kind or len(data) > CFG["max_file_bytes"] or (kind == "PDF" and not data.startswith(b"%PDF-")):
                     continue
                 sha = hashlib.sha256(data).hexdigest()
                 if sha in have:
                     if source in stamps:
                         seen[source] = stamps[source]
                     continue
-                title, text = extract(data)
-                name = urllib.parse.unquote(source.rstrip("/").rsplit("/", 1)[-1])
+                title, text = extract(data) if kind == "PDF" else ("", "")
                 title = (title or name.rsplit(".", 1)[0]).replace("\n", " ")[:200]
                 row = {"sha256": sha, "title": title, "reading": reading(title), "category": category(title, text),
-                       "source": source, "bytes": len(data), "added": time.strftime("%Y-%m-%d")}
+                       "type": kind, "ext": name.rsplit(".", 1)[-1].lower(), "source": source, "bytes": len(data), "added": time.strftime("%Y-%m-%d")}
                 add_to_shard(state, work, checkouts, data, row, text)
                 (ROOT / "data").mkdir(exist_ok=True)
                 with open(ROOT / "data/catalog.jsonl", "a", encoding="utf-8") as f:

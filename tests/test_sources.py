@@ -20,15 +20,15 @@ class Test(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             Path(t, "a/b").mkdir(parents=True)
             Path(t, "a/b/c.PDF").write_bytes(b"%PDF-")
-            found = list(sources.remote_pdfs({"folders": [{"name": "pc", "dir": t}], "max_pdf_bytes": 9}))
+            found = list(sources.remote_files({"folders": [{"name": "pc", "dir": t}], "max_file_bytes": 9, "types": {"PDF": ["pdf"]}}))
             self.assertEqual([f[0] for f in found], ["folder:pc/a/b/c.PDF"])
         ftp = sources.Ftps("h", "u", "p")
         ftp.conn = FakeConn()
         self.assertEqual(list(ftp.walk("/")), [("/a/b/深い.PDF", "3:1")])
 
     def test_no_secrets_is_skipped(self):
-        cfg = {"ftp": [{"name": "none", "dirs": ["/"]}], "ssh": [{"name": "none", "dirs": ["/"]}], "max_pdf_bytes": 9}
-        self.assertEqual(list(sources.remote_pdfs(cfg)), [])
+        cfg = {"ftp": [{"name": "none", "dirs": ["/"]}], "ssh": [{"name": "none", "dirs": ["/"]}], "max_file_bytes": 9, "types": {"PDF": ["pdf"]}}
+        self.assertEqual(list(sources.remote_files(cfg)), [])
 
 
 if __name__ == "__main__":

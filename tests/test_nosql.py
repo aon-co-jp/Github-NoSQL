@@ -1,4 +1,4 @@
-import json, os, sys, tempfile, unittest
+import json, os, sys, tempfile, time, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -6,27 +6,36 @@ TMP = tempfile.mkdtemp()
 os.environ.update(NOSQL_ROOT=TMP, NOSQL_REMOTE_BASE=TMP + "/remotes")
 Path(TMP, "config.json").write_text(json.dumps({
     "owner": "o", "shard_prefix": "d", "sites": [], "repos": [], "prepare_bytes": 50, "rotate_bytes": 100,
-    "part_bytes": 40, "max_pdf_bytes": 1000, "max_pages": 5, "max_new_per_run": 10,
-    "categories": {"金融": ["投資"]}}), "utf-8")
+    "part_bytes": 40, "max_file_bytes": 1000, "max_pages": 5, "max_new_per_run": 10,
+    "categories": {"金融": ["投資"]}, "types": {"PDF": ["pdf"], "IMAGE": ["png"]}}), "utf-8")
 import nosql
 
 
 class Store(unittest.TestCase):
-    def test_rotation_split_and_order(self):
-        state = {"shards": [{"name": "d-0001", "bytes": 0}]}
-        checkouts = {}
+    def test_names_types_rotation_and_split(self):
+        state, checkouts, day = {"shards": []}, {}, time.strftime("%Y%m%d")
+        first, second = f"d-{day}-PDF", f"d-{day}-PDF-2"
         with tempfile.TemporaryDirectory() as work:
-            for i, size in enumerate((60, 30, 70)):
-                row = {"sha256": f"{i}" * 64}
+            def add(i, kind, ext, size):
+                row = {"sha256": f"{i}" * 64, "type": kind, "ext": ext}
                 nosql.add_to_shard(state, work, checkouts, b"x" * size, row, "")
-                if i == 0:
-                    nosql.prepare_next(state)
-                    self.assertTrue(Path(TMP, "remotes/d-0002.git").exists())
-                    self.assertEqual(len(state["shards"]), 1)
-            self.assertEqual((row["shard"], row["parts"]), ("d-0002", 2))
-        self.assertEqual([s["bytes"] for s in state["shards"]], [90, 70])
-        names = nosql.git("--git-dir", f"{TMP}/remotes/d-0001.git", "ls-tree", "-r", "--name-only", "main").split()
+                return row
+            self.assertEqual(add(0, "PDF", "pdf", 60)["shard"], first)
+            nosql.prepare_next(state)
+            self.assertEqual(state["next"], {"PDF": second})
+            self.assertTrue(Path(TMP, f"remotes/{second}.git").exists())
+            add(1, "PDF", "pdf", 30)
+            row = add(2, "PDF", "pdf", 70)
+            self.assertEqual((row["shard"], row["parts"]), (second, 2))
+            self.assertEqual(add(3, "IMAGE", "png", 5)["shard"], f"d-{day}-IMAGE")
+        self.assertEqual([s["bytes"] for s in state["shards"]], [90, 70, 5])
+        names = nosql.git("--git-dir", f"{TMP}/remotes/{first}.git", "ls-tree", "-r", "--name-only", "main").split()
         self.assertEqual(len(names), 3)  # 60 bytes in two parts + one file
+
+    def test_only_listed_types(self):
+        self.assertEqual(nosql.file_type("A.PDF"), "PDF")
+        self.assertIsNone(nosql.file_type(".env"))
+        self.assertIsNone(nosql.file_type("token.txt"))
 
     def test_category_and_order(self):
         self.assertEqual(nosql.category("投資の話", ""), "金融")

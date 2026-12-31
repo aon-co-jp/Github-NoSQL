@@ -16,6 +16,12 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: aon-co-jp/Github-NoSQL   # the public program
+          ref: main
+          path: program
+          persist-credentials: false
       - run: pip install --quiet "pypdf>=5,<7" "pykakasi>=2.2,<3"
       - name: collect PDFs into the private data repositories
         env:
@@ -29,7 +35,7 @@ jobs:
           NOSQL_SSH_CONOHA_KNOWN_HOSTS: ${{ secrets.NOSQL_SSH_CONOHA_KNOWN_HOSTS }}
         run: |
           [ -n "$GH_NOSQL_TOKEN" ] || { echo "::error::secret GH_NOSQL_TOKEN is not set"; exit 1; }
-          python3 nosql.py ingest
+          NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/nosql.py ingest
       - name: save the catalog
         if: always()
         run: |

@@ -1,37 +1,39 @@
 # Github-NoSQL
-自分のサイトやリポジトリの PDF を、非公開の GitHub リポジトリに自動で保存し、分類・並べ替えした一覧を作る仕組みです。VPS は使いません。
+自分のサイト・サーバー・リポジトリの文書や画像・音声・動画を、**非公開**の GitHub リポジトリに自動で保存し、分類と並べ替えをした一覧を作るプログラムです。あわせて NoSQL と SQL を相互に変換できます。
 
-## 動き
-- 毎日 05:17(日本時間)に GitHub Actions が、`config.json` の `sites`(同じサイト内のリンクをたどる)と `repos` から PDF を集めます。
-- 保存先は `Github-NoSQL-data-0001`(非公開)。700MB で次の保存先を先に作り、900MB を超える前に新しい保存先へ切り替えます。古い保存先は移動せず、そのまま参照できます。
-- 一覧は `data/CATALOG.md`(分類別、A〜Z、あいうえお順)。データの目録は `data/catalog.jsonl`。
-- 検索: `python3 nosql.py find 言葉`(題名・読み・分類・元の場所)。状態: `python3 nosql.py status`。
-- 90MB を超える PDF は分割して保存します(`cat ファイル.part* > 元.pdf` で戻せます)。
+このリポジトリは**仕組みだけ**の公開版です。集めたファイル、一覧、設定は非公開リポジトリに置きます。
 
-## 最初の設定(1回だけ)
-1. GitHub の Settings → Developer settings → Fine-grained tokens で、新しいトークンを作る。対象は「All repositories」、権限は Administration と Contents を「Read and write」。
-2. このリポジトリの Settings → Secrets and variables → Actions に、名前 `GH_NOSQL_TOKEN` で登録する。トークンは他のどこにも貼らない。
-3. Actions → ingest → Run workflow。
+## 保存先
+- 名前は `SecretNoSQL-作成日(YYYYMMDD)-種類`。例: `SecretNoSQL-20261231-PDF`。同じ日に増えると `-2` が付きます。
+- 種類は PDF / WORD / EXCEL / POWERPOINT / IMAGE / AUDIO / VIDEO(`config.json` の `types` で追加できます)。表にない拡張子は集めません(鍵や `.env` を拾わないため)。
+- 種類ごとに、700MB で次の保存先を先に作り、900MB を超える前に切り替えます。古い保存先はそのまま参照できます。
+- 90MB を超えるファイルは分割します(`cat ファイル.part* > 元のファイル` で戻せます)。
 
-## 注意
-- サイトのどこからもリンクされていない PDF は、巡回では見つかりません。
-- 画像だけの PDF は文字が読めないため、ファイル名で分類します。分類語は `config.json` で変えられます。
-- 非公開リポジトリの Actions には、毎月の無料時間の上限があります。
+## 設定(1回だけ)
+1. **非公開**リポジトリ `SecretNoSQL-Index` を作る。
+2. `config.example.json` を `config.json` という名前で、`template/ingest.yml` を `.github/workflows/ingest.yml` として入れ、`owner`・`sites`・`dirs` を直す。
+3. 保存先を作成・書き込みできる fine-grained トークン(Administration と Contents の Read and write)を、`SecretNoSQL-Index` の Actions の Secret `GH_NOSQL_TOKEN` に登録する。
+4. Actions → ingest → Run workflow。以後は毎日 05:17(日本時間)に動きます。
 
-## NoSQL と SQL の相互変換(GitHub なしでも使えます)
-`python3 convert.py to-sql 入力.jsonl(またはフォルダー) 出力.db`
-`python3 convert.py to-sql 入力.jsonl 出力.sql --dialect postgres`(sqlite / postgres / mysql)
-`python3 convert.py to-nosql 入力.db(または.sql) 出力フォルダー`
+このプログラムを公開リポジトリで実行しないでください。実行ログにファイル名が出ます。
 
-- 表1つが JSON Lines ファイル1つになります。入れ子は JSON 列、バイナリは `{"$base64": ...}` です。
-- SQL から読めるのは SQLite のファイルと SQLite で実行できる `.sql` です。PostgreSQL・MySQL のサーバーやその専用ダンプは直接読めません。PostgreSQL・MySQL 向けの出力は、実際のサーバーではまだ試していません。
-- 文書にないキーは、戻すと `null` になります。既存の出力は上書きしません。
-
-## Web にリンクのない PDF(ロリポップ・ConoHa VPS)
-下の階層もすべて調べます。接続情報は Actions の secrets にだけ登録します(未登録の接続先は飛ばします)。
+## サーバーの中も調べる(深さの制限なし)
+登録していない接続先は飛ばします。サーバーのファイルは読むだけです。
 
 - ロリポップ(FTPS): `NOSQL_FTP_LOLIPOP_HOST` / `_USER` / `_PASS`
-- ConoHa VPS(SSH): `NOSQL_SSH_CONOHA_HOST` / `_USER` / `_KEY` / `_KNOWN_HOSTS`。この用途だけの鍵と、読み取りだけできるユーザーを使ってください。
-- 調べるフォルダーは `config.json` の `ftp`・`ssh` の `dirs`。`folders` に `{"name": "pc", "dir": "..."}` を足すと、手元のフォルダーも集められます。
-- 実際のロリポップ・VPS への接続はまだ試していません。海外(GitHub)からの接続が拒まれる可能性もあります。
-- 公開したくない PDF があるフォルダーは指定しないでください。
+- ConoHa VPS(SSH): `NOSQL_SSH_CONOHA_HOST` / `_USER` / `_KEY` / `_KNOWN_HOSTS`。専用の鍵と、読み取りだけできるユーザーを使ってください。
+
+接続情報は Secrets にだけ登録し、ファイルには書かないでください。
+
+## 一覧と検索
+`SecretNoSQL-Index` の `data/CATALOG.md`(分類別、A〜Z、あいうえお順)。検索は `NOSQL_ROOT=. python3 program/nosql.py find 言葉`。
+
+## NoSQL と SQL の相互変換(GitHub なしでも使えます)
+- `python3 convert.py to-sql 入力.jsonl(またはフォルダー) 出力.db`
+- `python3 convert.py to-sql 入力.jsonl 出力.sql --dialect postgres`(sqlite / postgres / mysql)
+- `python3 convert.py to-nosql 入力.db(または.sql) 出力フォルダー`
+
+SQL から読めるのは SQLite のファイルと、SQLite で実行できる `.sql` です。
+
+## まだ確認していないこと
+実際の GitHub 上での保存先の自動作成、ロリポップ・VPS への接続、PostgreSQL・MySQL での読み込み。GitHub は大容量の保管庫ではなく、使いすぎると制限されることがあります。大事なファイルは別の控えも持ってください。

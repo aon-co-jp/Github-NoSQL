@@ -10,7 +10,7 @@ class Test(unittest.TestCase):
             deep = Path(t).joinpath(*["d"] * 12)
             deep.mkdir(parents=True)
             (deep / "a.PDF").write_bytes(b"%PDF-")
-            self.assertEqual(len(list(sources.folder_pdfs({"name": "t", "dir": t}))), 1)
+            self.assertEqual(len(list(sources.folder_files({"name": "t", "dir": t}, {"types": {"PDF": ["pdf"]}}))), 1)
 
 
 if __name__ == "__main__":
