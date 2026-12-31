@@ -177,5 +177,10 @@
    "YOUR NAME AS WRITTEN IN YOUR DOCUMENTS",
    "YOUR STREET ADDRESS"
   ]
+ },
+ "viewer": {
+  "deploy": false,
+  "server": "lolipop",
+  "dir": "/nosql-admin"
  }
 }
