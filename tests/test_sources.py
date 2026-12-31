@@ -24,7 +24,7 @@ class Test(unittest.TestCase):
             self.assertEqual([f[0] for f in found], ["folder:pc/a/b/c.PDF"])
         ftp = sources.Ftps("h", "u", "p")
         ftp.conn = FakeConn()
-        self.assertEqual(list(ftp.walk("/")), [("/a/b/深い.PDF", "3:1")])
+        self.assertEqual(list(ftp.walk({"types": {"PDF": ["pdf"]}}, "/")), [("/a/b/深い.PDF", "3:1")])
 
     def test_no_secrets_is_skipped(self):
         cfg = {"ftp": [{"name": "none", "dirs": ["/"]}], "ssh": [{"name": "none", "dirs": ["/"]}], "max_file_bytes": 9, "types": {"PDF": ["pdf"]}}
