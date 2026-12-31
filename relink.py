@@ -19,7 +19,11 @@ def index():
     """source (decoded) -> catalog row, including other places where the same file was found."""
     rows = nosql.catalog_rows()
     by_sha = {r["sha256"]: r for r in rows}
-    found = {urllib.parse.unquote(r["source"]): r for r in rows}
+    listed = nosql.ROOT / "data/public.jsonl"
+    public = [json.loads(x) for x in listed.read_text("utf-8").splitlines() if x] if listed.exists() else []
+    public = {r["sha256"]: {**r, "public": True} for r in public}
+    by_sha.update(public)
+    found = {urllib.parse.unquote(r["source"]): by_sha[r["sha256"]] for r in rows + list(public.values())}
     for source, sha in nosql.load("data/aliases.json", {}).items():
         if sha in by_sha:
             found.setdefault(urllib.parse.unquote(source), by_sha[sha])
@@ -50,6 +54,8 @@ def lookup(found, href, prefix, root, page, site):
 
 
 def target(cfg, row, used):
+    if row.get("public"):
+        return f"https://github.com/{nosql.CFG['owner']}/{row['shard']}/raw/main/{urllib.parse.quote(row['path'])}"
     if cfg.get("mode") == "gateway":
         used[row["sha256"]] = row
         return f"{cfg['gateway_url']}?f={row['sha256']}"
@@ -69,7 +75,10 @@ def rewrite(cfg, found, html, prefix, root, page, site, used):
         href = href.replace("&amp;", "&")
         row = lookup(found, href, prefix, root, page, site)
         # A file kept in several parts can only be opened through the gateway.
-        if not row or (cfg.get("mode") != "gateway" and row.get("parts", 1) > 1):
+        parts = (row or {}).get("parts", 1)
+        # With publishing on, a link is changed only when visitors can open the new address.
+        hidden = row and not row.get("public") and cfg.get("mode") != "gateway" and nosql.CFG.get("public", {}).get("enabled")
+        if not row or hidden or (parts > 1 and (row.get("public") or cfg.get("mode") != "gateway")):
             return m.group(0)
         new = target(cfg, row, used)
         changes.append((href, new))

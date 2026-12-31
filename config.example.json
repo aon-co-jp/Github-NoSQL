@@ -170,5 +170,12 @@
   "mode": "github",
   "gateway_url": "https://example.com/gateway.php",
   "apply": false
+ },
+ "public": {
+  "enabled": false,
+  "private_words": [
+   "YOUR NAME AS WRITTEN IN YOUR DOCUMENTS",
+   "YOUR STREET ADDRESS"
+  ]
  }
 }

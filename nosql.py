@@ -60,7 +60,8 @@ def api(method, path, body=None):
 
 
 def create_shard(name):
-    """Make the private repository if it is missing. A public one of the same name is refused."""
+    """Make the repository if it is missing. Only OpenNoSQL-* is public; a wrong visibility is refused."""
+    private = not name.startswith("OpenNoSQL-")
     if os.environ.get("NOSQL_REMOTE_BASE"):
         path = Path(remote(name))
         if not path.exists():
@@ -68,14 +69,14 @@ def create_shard(name):
         return
     code, repo = api("GET", f"/repos/{CFG['owner']}/{name}")
     if code == 404:
-        body = {"name": name, "private": True, "auto_init": True, "description": "Github-NoSQL data (private)"}
+        body = {"name": name, "private": private, "auto_init": True, "description": "Github-NoSQL data"}
         code, repo = api("POST", f"/orgs/{CFG['owner']}/repos", body)
         if code == 404:  # the owner is a person, not an organization
             code, repo = api("POST", "/user/repos", body)
     if code not in (200, 201):
         raise SystemExit(f"cannot use repository {name}: HTTP {code}. Check the token's permissions.")
-    if not repo.get("private"):
-        raise SystemExit(f"{name} is not private; refusing to store data in it")
+    if repo.get("private") is not private:
+        raise SystemExit(f"{name} must be {'private' if private else 'public'}; refusing to store data in it")
 
 
 def site_label(source):

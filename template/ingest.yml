@@ -36,6 +36,10 @@ jobs:
         run: |
           [ -n "$GH_NOSQL_TOKEN" ] || { echo "::error::secret GH_NOSQL_TOKEN is not set"; exit 1; }
           NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/nosql.py ingest
+      - name: publish files the sites already link to (off unless public.enabled)
+        env:
+          GH_NOSQL_TOKEN: ${{ secrets.GH_NOSQL_TOKEN }}
+        run: NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/publish.py
       - name: rewrite links (preview unless relink.apply is true)
         env:
           NOSQL_FTP_LOLIPOP_HOST: ${{ secrets.NOSQL_FTP_LOLIPOP_HOST }}
