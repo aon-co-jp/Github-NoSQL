@@ -17,3 +17,12 @@
 - サイトのどこからもリンクされていない PDF は、巡回では見つかりません。
 - 画像だけの PDF は文字が読めないため、ファイル名で分類します。分類語は `config.json` で変えられます。
 - 非公開リポジトリの Actions には、毎月の無料時間の上限があります。
+
+## NoSQL と SQL の相互変換(GitHub なしでも使えます)
+`python3 convert.py to-sql 入力.jsonl(またはフォルダー) 出力.db`
+`python3 convert.py to-sql 入力.jsonl 出力.sql --dialect postgres`(sqlite / postgres / mysql)
+`python3 convert.py to-nosql 入力.db(または.sql) 出力フォルダー`
+
+- 表1つが JSON Lines ファイル1つになります。入れ子は JSON 列、バイナリは `{"$base64": ...}` です。
+- SQL から読めるのは SQLite のファイルと SQLite で実行できる `.sql` です。PostgreSQL・MySQL のサーバーやその専用ダンプは直接読めません。PostgreSQL・MySQL 向けの出力は、実際のサーバーではまだ試していません。
+- 文書にないキーは、戻すと `null` になります。既存の出力は上書きしません。
