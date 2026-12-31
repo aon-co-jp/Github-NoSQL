@@ -182,5 +182,8 @@
   "deploy": false,
   "server": "lolipop",
   "dir": "/nosql-admin"
+ },
+ "cleanup": {
+  "delete_after_backup": false
  }
 }

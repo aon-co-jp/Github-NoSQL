@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "17 20 * * *"   # 05:17 JST
   workflow_dispatch:
+    inputs:
+      delete_after_backup:
+        description: "GitHub の控えを確認できた元ファイルをサーバーから削除する"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -56,6 +61,14 @@ jobs:
           NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/relink.py $APPLY
       - name: list for the viewer
         run: NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/viewer_map.py
+      - name: check backups, and delete originals only when asked
+        env:
+          GH_NOSQL_TOKEN: ${{ secrets.GH_NOSQL_TOKEN }}
+          NOSQL_FTP_LOLIPOP_HOST: ${{ secrets.NOSQL_FTP_LOLIPOP_HOST }}
+          NOSQL_FTP_LOLIPOP_USER: ${{ secrets.NOSQL_FTP_LOLIPOP_USER }}
+          NOSQL_FTP_LOLIPOP_PASS: ${{ secrets.NOSQL_FTP_LOLIPOP_PASS }}
+          DELETE: ${{ inputs.delete_after_backup && '--delete' || '' }}
+        run: NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/cleanup.py $DELETE
       - name: save the catalog
         if: always()
         run: |
