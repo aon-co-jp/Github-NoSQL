@@ -1,3 +1,6 @@
 __pycache__/
 /config.json
 /data/
+viewer/private/*
+!viewer/private/.htaccess
+!viewer/private/config.sample.php

@@ -48,6 +48,8 @@ jobs:
         run: |
           APPLY=$(python3 -c 'import json;print("--apply" if json.load(open("config.json")).get("relink",{}).get("apply") is True else "")')
           NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/relink.py $APPLY
+      - name: list for the viewer
+        run: NOSQL_ROOT="$GITHUB_WORKSPACE" python3 program/viewer_map.py
       - name: save the catalog
         if: always()
         run: |

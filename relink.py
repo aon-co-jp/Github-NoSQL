@@ -90,11 +90,12 @@ def rewrite(cfg, found, html, prefix, root, page, site, used):
 def gateway_map(used):
     """PHP file read by gateway.php: only these files can be requested."""
     lines = ["<?php", "// made by relink.py", "return array("]
-    for sha, r in sorted(used.items()):
+    for sha, r in used.items():
         stem = r["path"].split(".part")[0]
         paths = [r["path"]] if r.get("parts", 1) == 1 else [f"{stem}.part{i:03d}" for i in range(r["parts"])]
         name = re.sub(r"[^\w.-]", "_", r["title"])[:80] + (f".{r['ext']}" if r.get("ext") else "")
-        item = {"repo": f"{nosql.CFG['owner']}/{r['shard']}", "paths": paths, "name": name, "ext": r.get("ext", "")}
+        item = {"repo": f"{nosql.CFG['owner']}/{r['shard']}", "paths": paths, "name": name, "ext": r.get("ext", ""),
+                "title": r["title"], "category": r.get("category", "その他")}
         lines.append(f"'{sha}' => json_decode(base64_decode('{sources.b64(json.dumps(item))}'), true),")
     return ("\n".join(lines + [");"]) + "\n").encode()
 
