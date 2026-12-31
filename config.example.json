@@ -165,5 +165,10 @@
    "vhd",
    "vhdl"
   ]
+ },
+ "relink": {
+  "mode": "github",
+  "gateway_url": "https://example.com/gateway.php",
+  "apply": false
  }
 }

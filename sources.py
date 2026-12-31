@@ -3,7 +3,7 @@
 Each source yields (name, stamp, read). `stamp` is size and time: unchanged files are not downloaded again.
 Connection settings come from environment variables only (GitHub Actions secrets), never from files.
 """
-import ftplib, io, os, shlex, ssl, subprocess, tempfile
+import base64, ftplib, io, os, shlex, ssl, subprocess, tempfile
 from pathlib import Path
 
 
@@ -23,6 +23,10 @@ def file_type(cfg, name):
     ext = name.rsplit(".", 1)[-1].lower()
     kind = next((k for k, exts in cfg["types"].items() if ext in exts), None)
     return ext.upper() if kind == "OTHER" else kind
+
+
+def b64(text):
+    return base64.b64encode(text.encode()).decode()
 
 
 def env(kind, name, key):

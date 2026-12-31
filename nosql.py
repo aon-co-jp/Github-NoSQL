@@ -316,6 +316,7 @@ def ingest():
     have = {r["sha256"] for r in rows}
     added, failed, checkouts = 0, 0, {}
     seen, stamps = load("data/seen.json", {}), {}
+    aliases = load("data/aliases.json", {})
     with tempfile.TemporaryDirectory() as work:
         def candidates():
             for site in CFG["sites"]:
@@ -343,6 +344,7 @@ def ingest():
                     continue
                 sha = hashlib.sha256(data).hexdigest()
                 if sha in have:
+                    aliases[source] = sha   # same file, another place: its links can be rewritten too
                     if source in stamps:
                         seen[source] = stamps[source]
                     continue
@@ -367,6 +369,7 @@ def ingest():
                 print(f"skip {source}: {type(e).__name__}")
     prepare_next(state)
     save("data/seen.json", seen)
+    save("data/aliases.json", aliases)
     save("data/shards.json", state)
     write_catalog(rows)
     print(f"added {added}, failed {failed}, total {len(rows)}")
