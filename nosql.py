@@ -7,6 +7,8 @@ import base64, hashlib, html.parser, io, json, os, re, subprocess, sys, tempfile
 import unicodedata, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
+import sources
+
 ROOT = Path(os.environ.get("NOSQL_ROOT") or Path(__file__).resolve().parent)
 UA = "Github-NoSQL/1 (+owner's own sites)"
 
@@ -273,6 +275,7 @@ def ingest():
     rows = catalog_rows()
     have = {r["sha256"] for r in rows}
     added, failed, checkouts = 0, 0, {}
+    seen, stamps = load("data/seen.json", {}), {}
     create_shard(state["shards"][-1]["name"])
     with tempfile.TemporaryDirectory() as work:
         def candidates():
@@ -284,6 +287,10 @@ def ingest():
             for repo in CFG.get("repos", []):
                 for source, path in repo_pdfs(repo, work):
                     yield source, lambda p=path: p.read_bytes()
+            for source, stamp, read in sources.remote_pdfs(CFG):
+                if seen.get(source) != stamp:
+                    stamps[source] = stamp
+                    yield source, read
 
         for source, read in candidates():
             if added >= CFG["max_new_per_run"]:
@@ -294,6 +301,8 @@ def ingest():
                     continue
                 sha = hashlib.sha256(data).hexdigest()
                 if sha in have:
+                    if source in stamps:
+                        seen[source] = stamps[source]
                     continue
                 title, text = extract(data)
                 name = urllib.parse.unquote(source.rstrip("/").rsplit("/", 1)[-1])
@@ -308,12 +317,15 @@ def ingest():
                 rows.append(row)
                 have.add(sha)
                 added += 1
+                if source in stamps:
+                    seen[source] = stamps[source]
             except subprocess.CalledProcessError as e:
                 raise SystemExit("git failed: " + e.stderr[-300:])
             except Exception as e:
                 failed += 1
                 print(f"skip {source}: {type(e).__name__}")
     prepare_next(state)
+    save("data/seen.json", seen)
     save("data/shards.json", state)
     write_catalog(rows)
     print(f"added {added}, failed {failed}, total {len(rows)}")

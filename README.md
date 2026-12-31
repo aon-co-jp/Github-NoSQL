@@ -26,3 +26,12 @@
 - 表1つが JSON Lines ファイル1つになります。入れ子は JSON 列、バイナリは `{"$base64": ...}` です。
 - SQL から読めるのは SQLite のファイルと SQLite で実行できる `.sql` です。PostgreSQL・MySQL のサーバーやその専用ダンプは直接読めません。PostgreSQL・MySQL 向けの出力は、実際のサーバーではまだ試していません。
 - 文書にないキーは、戻すと `null` になります。既存の出力は上書きしません。
+
+## Web にリンクのない PDF(ロリポップ・ConoHa VPS)
+下の階層もすべて調べます。接続情報は Actions の secrets にだけ登録します(未登録の接続先は飛ばします)。
+
+- ロリポップ(FTPS): `NOSQL_FTP_LOLIPOP_HOST` / `_USER` / `_PASS`
+- ConoHa VPS(SSH): `NOSQL_SSH_CONOHA_HOST` / `_USER` / `_KEY` / `_KNOWN_HOSTS`。この用途だけの鍵と、読み取りだけできるユーザーを使ってください。
+- 調べるフォルダーは `config.json` の `ftp`・`ssh` の `dirs`。`folders` に `{"name": "pc", "dir": "..."}` を足すと、手元のフォルダーも集められます。
+- 実際のロリポップ・VPS への接続はまだ試していません。海外(GitHub)からの接続が拒まれる可能性もあります。
+- 公開したくない PDF があるフォルダーは指定しないでください。

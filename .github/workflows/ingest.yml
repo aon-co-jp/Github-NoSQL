@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ingest:
+    # The catalog lists file names: run only while this repository is private.
+    if: github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -18,6 +20,13 @@ jobs:
       - name: collect PDFs into the private data repositories
         env:
           GH_NOSQL_TOKEN: ${{ secrets.GH_NOSQL_TOKEN }}
+          NOSQL_FTP_LOLIPOP_HOST: ${{ secrets.NOSQL_FTP_LOLIPOP_HOST }}
+          NOSQL_FTP_LOLIPOP_USER: ${{ secrets.NOSQL_FTP_LOLIPOP_USER }}
+          NOSQL_FTP_LOLIPOP_PASS: ${{ secrets.NOSQL_FTP_LOLIPOP_PASS }}
+          NOSQL_SSH_CONOHA_HOST: ${{ secrets.NOSQL_SSH_CONOHA_HOST }}
+          NOSQL_SSH_CONOHA_USER: ${{ secrets.NOSQL_SSH_CONOHA_USER }}
+          NOSQL_SSH_CONOHA_KEY: ${{ secrets.NOSQL_SSH_CONOHA_KEY }}
+          NOSQL_SSH_CONOHA_KNOWN_HOSTS: ${{ secrets.NOSQL_SSH_CONOHA_KNOWN_HOSTS }}
         run: |
           [ -n "$GH_NOSQL_TOKEN" ] || { echo "::error::secret GH_NOSQL_TOKEN is not set"; exit 1; }
           python3 nosql.py ingest
