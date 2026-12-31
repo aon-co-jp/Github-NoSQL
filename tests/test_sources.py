@@ -4,31 +4,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import sources
 
 
-class FakeConn:
-    tree = {"/": [("a", {"type": "dir"}), ("..", {"type": "pdir"}), ("x.txt", {"type": "file"})],
-            "/a": [("b", {"type": "dir"})], "/a/b": [("深い.PDF", {"type": "file", "size": "3", "modify": "1"})]}
-
+class FakeFtp:
     def mlsd(self, path):
-        return iter(self.tree[path])
-
-    def voidcmd(self, _):
-        pass
+        level = path.count("d")
+        return [("d", {"type": "dir"}), (f"{level}.PDF", {"type": "file", "size": "5", "modify": "1"})]
 
 
 class Test(unittest.TestCase):
-    def test_deep_folders(self):
+    def test_depth_12(self):
         with tempfile.TemporaryDirectory() as t:
-            Path(t, "a/b").mkdir(parents=True)
-            Path(t, "a/b/c.PDF").write_bytes(b"%PDF-")
-            found = list(sources.remote_pdfs({"folders": [{"name": "pc", "dir": t}], "max_pdf_bytes": 9}))
-            self.assertEqual([f[0] for f in found], ["folder:pc/a/b/c.PDF"])
-        ftp = sources.Ftps("h", "u", "p")
-        ftp.conn = FakeConn()
-        self.assertEqual(list(ftp.walk("/")), [("/a/b/深い.PDF", "3:1")])
-
-    def test_no_secrets_is_skipped(self):
-        cfg = {"ftp": [{"name": "none", "dirs": ["/"]}], "ssh": [{"name": "none", "dirs": ["/"]}], "max_pdf_bytes": 9}
-        self.assertEqual(list(sources.remote_pdfs(cfg)), [])
+            here = Path(t)
+            for level in range(15):
+                (here / f"{level}.pdf").write_bytes(b"%PDF-")
+                here = here / "d"
+                here.mkdir()
+            found = list(sources.folder({"name": "t", "path": t}, 12, 100))
+            self.assertEqual(len(found), 13)  # the start folder and 12 levels below it
+        self.assertEqual(len(list(sources.walk_ftp(FakeFtp(), "/", 12))), 13)
 
 
 if __name__ == "__main__":

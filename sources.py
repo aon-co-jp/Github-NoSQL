@@ -1,116 +1,101 @@
-"""PDF files that are not linked from a web page: local folders, FTPS (rental server), SSH (VPS).
+"""Find PDFs inside server folders, down to `depth` directory levels below the start folder.
 
-Each source yields (name, stamp, read). `stamp` is size and time: unchanged files are not downloaded again.
-Connection settings come from environment variables only (GitHub Actions secrets), never from files.
+folder: a folder on this machine / ssh: a VPS such as ConoHa / ftp: a rental server such as Lolipop (FTPS).
+Each source yields (name, stamp, read) where stamp changes when the file changes. Nothing is written or deleted
+on the server. Passwords and keys come only from environment variables (GitHub Actions secrets).
 """
-import ftplib, io, os, shlex, ssl, subprocess, tempfile
+import ftplib, io, os, posixpath, shlex, subprocess
 from pathlib import Path
 
 
-def env(kind, name, key):
-    return os.environ.get(f"NOSQL_{kind}_{name}_{key}".upper().replace("-", "_"), "")
+def is_pdf(name):
+    return name.lower().endswith(".pdf")
 
 
-def folder_pdfs(folder):
-    base = Path(folder["dir"]).expanduser()
-    for p in sorted(base.rglob("*")):
-        if p.suffix.lower() == ".pdf" and p.is_file() and not p.is_symlink():
-            st = p.stat()
-            yield f"folder:{folder['name']}/{p.relative_to(base).as_posix()}", f"{st.st_size}:{int(st.st_mtime)}", p.read_bytes
+def need(*names):
+    missing = [n for n in names if not os.environ.get(n)]
+    if missing:
+        print(f"source skipped: not set: {', '.join(missing)}")
+    return not missing
 
 
-class Ftps:
-    """FTP over TLS with certificate checking. Plain FTP is not used."""
-
-    def __init__(self, host, user, password):
-        self.login, self.conn = (host, user, password), None
-
-    def get(self):
-        if self.conn:
-            try:
-                self.conn.voidcmd("NOOP")
-                return self.conn
-            except ftplib.all_errors:
-                self.conn = None
-        host, user, password = self.login
-        conn = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=60, encoding="utf-8")
-        conn.connect(host, 21)
-        conn.login(user, password)
-        conn.prot_p()
-        self.conn = conn
-        return conn
-
-    def walk(self, top, limit=20000):
-        todo, count = [top.rstrip("/") or "/"], 0
-        while todo and count < limit:
-            here = todo.pop()
-            for name, facts in list(self.get().mlsd(here)):
-                if name in (".", ".."):
-                    continue
-                path = here.rstrip("/") + "/" + name
-                count += 1
-                if facts.get("type") == "dir":
-                    todo.append(path)
-                elif facts.get("type") == "file" and name.lower().endswith(".pdf"):
-                    yield path, f"{facts.get('size', '')}:{facts.get('modify', '')}"
-
-    def read(self, path, limit):
-        buf = io.BytesIO()
-
-        def take(chunk):
-            buf.write(chunk)
-            if buf.tell() > limit:
-                self.conn = None      # drop the half-read connection
-                raise ValueError("too large")
-
-        self.get().retrbinary(f"RETR {path}", take)
-        return buf.getvalue()
+def folder(src, depth, limit):
+    root = Path(src["path"])
+    for current, dirs, files in os.walk(root, onerror=lambda e: print(f"skip folder: {type(e).__name__}")):
+        level = len(Path(current).relative_to(root).parts)
+        dirs[:] = sorted(d for d in dirs if level < depth)
+        for name in sorted(files):
+            path = Path(current) / name
+            if is_pdf(name) and not path.is_symlink():
+                st = path.stat()
+                if st.st_size <= limit:
+                    yield (f"folder:{src['name']}/{path.relative_to(root).as_posix()}",
+                           f"{st.st_size}-{int(st.st_mtime)}", path.read_bytes)
 
 
-def ftp_pdfs(server, limit):
-    name = server["name"]
-    login = [env("FTP", name, k) for k in ("HOST", "USER", "PASS")]
-    if not all(login):
-        print(f"ftp {name}: secrets are not set, skipped")
+def ssh(src, depth, limit):
+    env = [src["env"] + s for s in ("_HOST", "_USER", "_KEY_FILE", "_KNOWN_HOSTS_FILE")]
+    if not need(*env):
         return
-    ftp = Ftps(*login)
-    for top in server["dirs"]:
-        for path, stamp in ftp.walk(top):
-            yield f"ftp:{name}{path}", stamp, lambda p=path: ftp.read(p, limit)
-
-
-def ssh_pdfs(server):
-    name = server["name"]
-    host, user, key, known = (env("SSH", name, k) for k in ("HOST", "USER", "KEY", "KNOWN_HOSTS"))
-    if not all((host, user, key, known)):
-        print(f"ssh {name}: secrets are not set, skipped")
-        return
-    with tempfile.TemporaryDirectory() as tmp:      # removed after the run
-        for file, text in (("key", key), ("known_hosts", known)):
-            fd = os.open(f"{tmp}/{file}", os.O_WRONLY | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(text.strip() + "\n")
-        base = ["ssh", "-i", f"{tmp}/key", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-                "-o", f"UserKnownHostsFile={tmp}/known_hosts", f"{user}@{host}"]
-
-        def remote(command):
-            return subprocess.run([*base, command], check=True, capture_output=True, timeout=600).stdout
-
-        dirs = " ".join(shlex.quote(d) for d in server["dirs"])
-        listing = remote(f"find {dirs} -type f -iname '*.pdf' -printf '%s:%T@\\t%p\\0' 2>/dev/null || true")
-        for item in listing.decode("utf-8", "replace").split("\0"):
+    host, user, key, known = (os.environ[n] for n in env)
+    base = ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            "-o", f"UserKnownHostsFile={known}", "-o", "ConnectTimeout=30", f"{user}@{host}"]
+    for root in src["paths"]:
+        command = (f"find {shlex.quote(root)} -maxdepth {depth + 1} -type f -iname '*.pdf' "
+                   f"-size -{limit + 1}c -printf '%s-%T@\\t%p\\0'")
+        done = subprocess.run([*base, command], capture_output=True, timeout=900)
+        if done.returncode:  # unreadable folders also end up here; keep what was found
+            print(f"ssh {src['name']}: find ended with {done.returncode}")
+        for item in done.stdout.decode("utf-8", "replace").split("\0"):
             if "\t" in item:
                 stamp, path = item.split("\t", 1)
-                yield f"ssh:{name}{path}", stamp, lambda p=path: remote(f"cat -- {shlex.quote(p)}")
+                yield (f"ssh:{src['name']}{path}", stamp.split(".")[0],
+                       lambda p=path: subprocess.run([*base, f"cat -- {shlex.quote(p)}"], capture_output=True,
+                                                     check=True, timeout=900).stdout)
 
 
-def remote_pdfs(cfg):
-    """All configured sources. One failing server does not stop the others."""
-    jobs = [("folder", s, lambda s=s: folder_pdfs(s)) for s in cfg.get("folders", [])]
-    jobs += [("ftp", s, lambda s=s: ftp_pdfs(s, cfg["max_pdf_bytes"])) for s in cfg.get("ftp", [])]
-    jobs += [("ssh", s, lambda s=s: ssh_pdfs(s)) for s in cfg.get("ssh", [])]
-    for kind, server, job in jobs:
+def walk_ftp(ftp, root, depth):
+    stack = [(root, 0)]
+    while stack:
+        current, level = stack.pop()
         try:
-            yield from job()
-        except Exception as e:      # never print the message: it may contain the login
-            print(f"{kind} {server['name']}: failed ({type(e).__name__})")
+            entries = sorted(ftp.mlsd(current))
+        except ftplib.error_perm as e:
+            print(f"skip folder {current}: {e}")
+            continue
+        for name, facts in entries:
+            kind, path = facts.get("type", "").lower(), posixpath.join(current, name)
+            if kind == "dir" and name not in (".", "..") and level < depth:
+                stack.append((path, level + 1))
+            elif kind == "file" and is_pdf(name):
+                yield path, int(facts.get("size", 0)), facts.get("modify", "")
+
+
+def ftp(src, depth, limit):
+    env = [src["env"] + s for s in ("_HOST", "_USER", "_PASSWORD")]
+    if not need(*env):
+        return
+    host, user, password = (os.environ[n] for n in env)
+    conn = ftplib.FTP_TLS(host, timeout=120)
+    conn.login(user, password)
+    conn.prot_p()  # encrypt file contents too
+    conn.encoding = "utf-8"
+
+    def read(path):
+        buffer = io.BytesIO()
+        conn.retrbinary(f"RETR {path}", buffer.write)
+        return buffer.getvalue()
+
+    for root in src["paths"]:
+        for path, size, modified in list(walk_ftp(conn, root, depth)):
+            if size <= limit:
+                yield f"ftp:{src['name']}/{path.lstrip('/')}", f"{size}-{modified}", lambda p=path: read(p)
+
+
+def scan(config):
+    kinds = {"folder": folder, "ssh": ssh, "ftp": ftp}
+    for src in config.get("sources", []):
+        try:
+            yield from kinds[src["type"]](src, config.get("max_depth", 12), config["max_pdf_bytes"])
+        except Exception as e:  # one unreachable server must not stop the others
+            print(f"source {src['name']} failed: {type(e).__name__}")
