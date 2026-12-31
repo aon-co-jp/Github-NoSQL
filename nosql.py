@@ -6,7 +6,6 @@ usage: nosql.py ingest | catalog | find WORD | status
 import base64, hashlib, html.parser, io, json, os, re, subprocess, sys, tempfile, time
 import unicodedata, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
-import sources
 
 import sources
 
@@ -275,8 +274,6 @@ def ingest():
     state = load("data/shards.json", {"shards": [{"name": shard_name(1), "bytes": 0}]})
     rows = catalog_rows()
     have = {r["sha256"] for r in rows}
-    seen = {(r["source"], r.get("stamp")) for r in rows if r.get("stamp")}
-    stamps = {}
     added, failed, checkouts = 0, 0, {}
     seen, stamps = load("data/seen.json", {}), {}
     create_shard(state["shards"][-1]["name"])
@@ -295,14 +292,7 @@ def ingest():
                     stamps[source] = stamp
                     yield source, read
 
-        def everything():
-            yield from candidates()
-            for source, stamp, read in sources.scan(CFG):
-                if (source, stamp) not in seen:  # unchanged files are not downloaded again
-                    stamps[source] = stamp
-                    yield source, read
-
-        for source, read in everything():
+        for source, read in candidates():
             if added >= CFG["max_new_per_run"]:
                 break
             try:
@@ -319,8 +309,6 @@ def ingest():
                 title = (title or name.rsplit(".", 1)[0]).replace("\n", " ")[:200]
                 row = {"sha256": sha, "title": title, "reading": reading(title), "category": category(title, text),
                        "source": source, "bytes": len(data), "added": time.strftime("%Y-%m-%d")}
-                if source in stamps:
-                    row["stamp"] = stamps[source]
                 add_to_shard(state, work, checkouts, data, row, text)
                 (ROOT / "data").mkdir(exist_ok=True)
                 with open(ROOT / "data/catalog.jsonl", "a", encoding="utf-8") as f:

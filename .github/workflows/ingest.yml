@@ -17,23 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: pip install --quiet "pypdf>=5,<7" "pykakasi>=2.2,<3"
-      - name: prepare the VPS key
-        env:
-          KEY: ${{ secrets.CONOHA_SSH_KEY }}
-          KNOWN: ${{ secrets.CONOHA_KNOWN_HOSTS }}
-        run: |
-          [ -n "$KEY" ] || exit 0
-          (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key"; printf '%s\n' "$KNOWN" > "$RUNNER_TEMP/known_hosts")
-          echo "CONOHA_KEY_FILE=$RUNNER_TEMP/key" >> "$GITHUB_ENV"
-          echo "CONOHA_KNOWN_HOSTS_FILE=$RUNNER_TEMP/known_hosts" >> "$GITHUB_ENV"
       - name: collect PDFs into the private data repositories
         env:
           GH_NOSQL_TOKEN: ${{ secrets.GH_NOSQL_TOKEN }}
-          CONOHA_HOST: ${{ secrets.CONOHA_HOST }}
-          CONOHA_USER: ${{ secrets.CONOHA_USER }}
-          LOLIPOP_HOST: ${{ secrets.LOLIPOP_HOST }}
-          LOLIPOP_USER: ${{ secrets.LOLIPOP_USER }}
-          LOLIPOP_PASSWORD: ${{ secrets.LOLIPOP_PASSWORD }}
           NOSQL_FTP_LOLIPOP_HOST: ${{ secrets.NOSQL_FTP_LOLIPOP_HOST }}
           NOSQL_FTP_LOLIPOP_USER: ${{ secrets.NOSQL_FTP_LOLIPOP_USER }}
           NOSQL_FTP_LOLIPOP_PASS: ${{ secrets.NOSQL_FTP_LOLIPOP_PASS }}
