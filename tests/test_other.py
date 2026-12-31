@@ -9,7 +9,7 @@ class Test(unittest.TestCase):
     def test_other_and_secrets(self):
         cfg = json.loads((ROOT / "config.example.json").read_text("utf-8"))
         for name in ("a.DWG", "b.s2k", "c.kicad_sch", "d.vhdl"):
-            self.assertEqual(sources.file_type(cfg, name), "OTHER")
+            self.assertEqual(sources.file_type(cfg, name), name.rsplit(".", 1)[-1].upper())
         for name in (".env", "id_rsa", "server.key", "cert.pem", "a.php", "config.json"):
             self.assertIsNone(sources.file_type(cfg, name))
 

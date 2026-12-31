@@ -5,7 +5,8 @@
 
 ## 保存先
 - 名前は `SecretNoSQL-作成日(YYYYMMDD)-URL-種類`。例: `SecretNoSQL-20261231-ion.tokyo-PDF`。同じ日に増えると `-2` が付きます。
-- 種類は PDF / WORD / EXCEL / POWERPOINT / IMAGE / AUDIO / VIDEO / OTHER(CAD・耐震解析・半導体回路図など)(`config.json` の `types` で追加できます)。表にない拡張子は集めません(鍵や `.env` を拾わないため)。
+- 種類は PDF / WORD / EXCEL / POWERPOINT / IMAGE / AUDIO / VIDEO。CAD・耐震解析・半導体回路図などは拡張子そのもの(例: `…-DWG`、`…-GDS`)で、`config.json` の `types.OTHER` に足せます。拡張子のないファイルは `OTHER`(フォルダー・サーバー・リポジトリから。Web 巡回では集めません)。
+- 鍵や接続情報を拾わないため、表にない拡張子(`.env`・`.php` など)、隠しファイル、鍵らしい名前のファイル、秘密鍵を含むファイルは集めません。完全には防げないので、調べるフォルダーは絞ってください。
 - サーバーから直接読むファイルの URL は、`config.json` の各接続先の `url` を使います(無い場合は接続先の名前)。
 - URL と種類ごとに、700MB で次の保存先を先に作り、900MB を超える前に切り替えます。古い保存先はそのまま参照できます。
 - 90MB を超えるファイルは分割します(`cat ファイル.part* > 元のファイル` で戻せます)。

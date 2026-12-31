@@ -7,10 +7,22 @@ import ftplib, io, os, shlex, ssl, subprocess, tempfile
 from pathlib import Path
 
 
+# Files without an extension that often hold passwords or keys: never collected.
+SECRET_NAMES = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "authorized_keys", "known_hosts", "passwd", "shadow",
+                "credential", "password", "secret", "token", "apikey", "api_key", "private")
+
+
 def file_type(cfg, name):
-    """"PDF", "IMAGE" ... from the extension, or None: only listed extensions are ever collected."""
-    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    return next((kind for kind, exts in cfg["types"].items() if ext in exts), None)
+    """"PDF", "IMAGE" ..., the extension itself for the "OTHER" list (DWG, GDS ...), "OTHER" for a name without an
+    extension, or None (not collected: unlisted extensions, hidden files and likely secrets)."""
+    name = name.rsplit("/", 1)[-1]
+    if name.startswith("."):
+        return None
+    if "." not in name:
+        return None if any(w in name.lower() for w in SECRET_NAMES) else "OTHER"
+    ext = name.rsplit(".", 1)[-1].lower()
+    kind = next((k for k, exts in cfg["types"].items() if ext in exts), None)
+    return ext.upper() if kind == "OTHER" else kind
 
 
 def env(kind, name, key):
@@ -104,10 +116,12 @@ def ssh_files(server, cfg):
 
         dirs = " ".join(shlex.quote(d) for d in server["dirs"])
         names = " -o ".join(f"-iname {shlex.quote('*.' + e)}" for exts in cfg["types"].values() for e in exts)
-        listing = remote(f"find {dirs} -type f \\( {names} \\) -printf '%s:%T@\\t%p\\0' 2>/dev/null || true")
+        listing = remote(f"find {dirs} -type f \\( {names} -o ! -name '*.*' \\) -printf '%s:%T@\\t%p\\0' 2>/dev/null || true")
         for item in listing.decode("utf-8", "replace").split("\0"):
             if "\t" in item:
                 stamp, path = item.split("\t", 1)
+                if not file_type(cfg, path):
+                    continue
                 yield f"ssh:{name}{path}", stamp, lambda p=path: remote(f"cat -- {shlex.quote(p)}")
 
 

@@ -183,7 +183,7 @@ def crawl(start):
                 continue
             seen.add(u)
             last = p.path.rsplit("/", 1)[-1]
-            if file_type(p.path):
+            if "." in last and file_type(last):
                 pdfs.append(u)
             elif "." not in last or last.lower().endswith((".html", ".htm", ".php")):
                 queue.append(u)
@@ -289,12 +289,13 @@ def add_to_shard(state, work, checkouts, data, row, text):
     folder = f"docs/{sha[:2]}"
     (dest / folder).mkdir(parents=True, exist_ok=True)
     part, ext = CFG["part_bytes"], row["ext"]
+    dot = f".{ext}" if ext else ""
     if len(data) > part:  # GitHub refuses files over 100 MiB
-        files = [f"{folder}/{sha}.{ext}.part{i:03d}" for i in range((len(data) + part - 1) // part)]
+        files = [f"{folder}/{sha}{dot}.part{i:03d}" for i in range((len(data) + part - 1) // part)]
         for i, f in enumerate(files):
             (dest / f).write_bytes(data[i * part:(i + 1) * part])
     else:
-        files = [f"{folder}/{sha}.{ext}"]
+        files = [f"{folder}/{sha}{dot}"]
         (dest / files[0]).write_bytes(data)
     stored = len(files)
     if text:
@@ -338,7 +339,7 @@ def ingest():
                 name = urllib.parse.unquote(urllib.parse.urlsplit(source).path.rsplit("/", 1)[-1] if source.startswith("http")
                                             else source.rsplit("/", 1)[-1])
                 kind = file_type(name)
-                if not data or not kind or len(data) > CFG["max_file_bytes"] or (kind == "PDF" and not data.startswith(b"%PDF-")):
+                if not data or not kind or b"PRIVATE KEY-----" in data or len(data) > CFG["max_file_bytes"] or (kind == "PDF" and not data.startswith(b"%PDF-")):
                     continue
                 sha = hashlib.sha256(data).hexdigest()
                 if sha in have:
@@ -348,7 +349,7 @@ def ingest():
                 title, text = extract(data) if kind == "PDF" else ("", "")
                 title = (title or name.rsplit(".", 1)[0]).replace("\n", " ")[:200]
                 row = {"sha256": sha, "title": title, "reading": reading(title), "category": category(title, text),
-                       "type": kind, "ext": name.rsplit(".", 1)[-1].lower(), "source": source, "bytes": len(data), "added": time.strftime("%Y-%m-%d")}
+                       "type": kind, "ext": name.rsplit(".", 1)[-1].lower() if "." in name else "", "source": source, "bytes": len(data), "added": time.strftime("%Y-%m-%d")}
                 add_to_shard(state, work, checkouts, data, row, text)
                 (ROOT / "data").mkdir(exist_ok=True)
                 with open(ROOT / "data/catalog.jsonl", "a", encoding="utf-8") as f:
