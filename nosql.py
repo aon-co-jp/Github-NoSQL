@@ -78,10 +78,29 @@ def create_shard(name):
         raise SystemExit(f"{name} is not private; refusing to store data in it")
 
 
-def new_shard_name(state, kind):
-    """SecretNoSQL-YYYYMMDD-TYPE (-2, -3 ... when more are made on one day)."""
+def site_label(source):
+    """The URL part of a repository name: the web host, or the "url" set for that server in config.json."""
+    kind, _, rest = source.partition(":")
+    if kind in ("http", "https"):
+        host = urllib.parse.urlsplit(source).hostname or "web"
+    elif kind == "repo":
+        host = "github.com"
+    else:
+        name = rest.split("/", 1)[0]
+        server = next((x for x in CFG.get({"folder": "folders"}.get(kind, kind), []) if x["name"] == name), {})
+        host = server.get("url") or name
+    host = urllib.parse.urlsplit(host).hostname or host if "//" in host else host.strip("/")
+    try:
+        host = host.encode("idna").decode()
+    except UnicodeError:
+        pass
+    return re.sub(r"[^a-z0-9.-]+", "-", host.lower()).strip("-.")[:60] or "site"
+
+
+def new_shard_name(state, site, kind):
+    """SecretNoSQL-YYYYMMDD-URL-TYPE (-2, -3 ... when more are made on one day)."""
     used = {s["name"] for s in state["shards"]} | set(state.get("next", {}).values())
-    base = f"{CFG['shard_prefix']}-{time.strftime('%Y%m%d')}-{kind}"
+    base = f"{CFG['shard_prefix']}-{time.strftime('%Y%m%d')}-{site}-{kind}"
     name, n = base, 1
     while name in used:
         n += 1
@@ -89,27 +108,28 @@ def new_shard_name(state, kind):
     return name
 
 
-def choose_shard(state, kind, size):
-    """The open repository of this type, or a new one if this file would pass the rotate limit."""
-    cur = next((s for s in reversed(state["shards"]) if s["type"] == kind), None)
+def choose_shard(state, site, kind, size):
+    """The open repository of this URL and type, or a new one if this file would pass the rotate limit."""
+    cur = next((s for s in reversed(state["shards"]) if s["type"] == kind and s.get("site") == site), None)
     if cur and not (cur["bytes"] and cur["bytes"] + size > CFG["rotate_bytes"]):
         return cur
-    name = state.setdefault("next", {}).pop(kind, None) or new_shard_name(state, kind)
+    name = state.setdefault("next", {}).pop(f"{site}/{kind}", None) or new_shard_name(state, site, kind)
     create_shard(name)
     if cur:
         cur["full"] = True
-    state["shards"].append({"name": name, "type": kind, "bytes": 0})
+    state["shards"].append({"name": name, "site": site, "type": kind, "bytes": 0})
     return state["shards"][-1]
 
 
 def prepare_next(state):
-    """Create the next repository of each type well before the current one is full."""
-    newest = {s["type"]: s for s in state["shards"]}
-    for kind, cur in newest.items():
-        if cur["bytes"] >= CFG["prepare_bytes"] and kind not in state.setdefault("next", {}):
-            name = new_shard_name(state, kind)
+    """Create the next repository of each URL and type well before the current one is full."""
+    newest = {(s.get("site"), s["type"]): s for s in state["shards"]}
+    for (site, kind), cur in newest.items():
+        key = f"{site}/{kind}"
+        if cur["bytes"] >= CFG["prepare_bytes"] and key not in state.setdefault("next", {}):
+            name = new_shard_name(state, site, kind)
             create_shard(name)
-            state["next"][kind] = name
+            state["next"][key] = name
 
 
 # ---------------- collecting ----------------
@@ -258,7 +278,7 @@ def write_catalog(rows):
 
 
 def add_to_shard(state, work, checkouts, data, row, text):
-    shard = choose_shard(state, row["type"], len(data) + len(text.encode()))
+    shard = choose_shard(state, site_label(row["source"]), row["type"], len(data) + len(text.encode()))
     name = shard["name"]
     if name not in checkouts:
         create_shard(name)
