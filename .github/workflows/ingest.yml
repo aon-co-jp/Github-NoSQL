@@ -1,0 +1,30 @@
+name: ingest
+on:
+  schedule:
+    - cron: "17 20 * * *"   # 05:17 JST
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet "pypdf>=5,<7" "pykakasi>=2.2,<3"
+      - name: collect PDFs into the private data repositories
+        env:
+          GH_NOSQL_TOKEN: ${{ secrets.GH_NOSQL_TOKEN }}
+        run: |
+          [ -n "$GH_NOSQL_TOKEN" ] || { echo "::error::secret GH_NOSQL_TOKEN is not set"; exit 1; }
+          python3 nosql.py ingest
+      - name: save the catalog
+        if: always()
+        run: |
+          git add data 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-nosql -c user.email=actions@users.noreply.github.com commit -qm "update catalog"
+          git push -q

@@ -1,0 +1,19 @@
+# Github-NoSQL
+自分のサイトやリポジトリの PDF を、非公開の GitHub リポジトリに自動で保存し、分類・並べ替えした一覧を作る仕組みです。VPS は使いません。
+
+## 動き
+- 毎日 05:17(日本時間)に GitHub Actions が、`config.json` の `sites`(同じサイト内のリンクをたどる)と `repos` から PDF を集めます。
+- 保存先は `Github-NoSQL-data-0001`(非公開)。700MB で次の保存先を先に作り、900MB を超える前に新しい保存先へ切り替えます。古い保存先は移動せず、そのまま参照できます。
+- 一覧は `data/CATALOG.md`(分類別、A〜Z、あいうえお順)。データの目録は `data/catalog.jsonl`。
+- 検索: `python3 nosql.py find 言葉`(題名・読み・分類・元の場所)。状態: `python3 nosql.py status`。
+- 90MB を超える PDF は分割して保存します(`cat ファイル.part* > 元.pdf` で戻せます)。
+
+## 最初の設定(1回だけ)
+1. GitHub の Settings → Developer settings → Fine-grained tokens で、新しいトークンを作る。対象は「All repositories」、権限は Administration と Contents を「Read and write」。
+2. このリポジトリの Settings → Secrets and variables → Actions に、名前 `GH_NOSQL_TOKEN` で登録する。トークンは他のどこにも貼らない。
+3. Actions → ingest → Run workflow。
+
+## 注意
+- サイトのどこからもリンクされていない PDF は、巡回では見つかりません。
+- 画像だけの PDF は文字が読めないため、ファイル名で分類します。分類語は `config.json` で変えられます。
+- 非公開リポジトリの Actions には、毎月の無料時間の上限があります。
